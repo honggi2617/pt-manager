@@ -84,7 +84,7 @@ const API = 'https://www.googleapis.com';
 
 // ── 상태 ──
 let tokenClient = null, accessToken = '', tokenExp = 0, userEmail = '';
-let folderId = '', dataFileId = '', knownVersion = '';   // knownVersion: 마지막으로 내가 읽거나 쓴 드라이브 파일 버전
+let folderId = '', dataFileId = '', knownVersion = '';   // knownVersion: 마지막으로 내가 읽거나 쓴 파일 내용의 수정본 번호(headRevisionId)
 let pending = null;                                    // 저장할 데이터
 const $ = id => document.getElementById(id);
 function log(msg) { const t = new Date().toTimeString().slice(0, 8); $('log').textContent = `[${t}] ${msg}\n` + $('log').textContent; }
@@ -160,8 +160,8 @@ $('btnFolder').onclick = async () => {
       const f = await gapi('POST', '/drive/v3/files?fields=id', JSON.stringify({name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder'}), {'Content-Type': 'application/json'});
       folderId = f.id; log('폴더 새로 만듦 ' + folderId);
     }
-    const d = await gapi('GET', `/drive/v3/files?q=${q(`name='${DATA_NAME}' and '${folderId}' in parents and trashed=false`)}&fields=files(id,version,modifiedTime,size)`);
-    if(d.files && d.files.length) { dataFileId = d.files[0].id; log(`기존 데이터 파일 있음 (버전 ${d.files[0].version}, ${kb(Number(d.files[0].size) || 0)})`); }
+    const d = await gapi('GET', `/drive/v3/files?q=${q(`name='${DATA_NAME}' and '${folderId}' in parents and trashed=false`)}&fields=files(id,headRevisionId,modifiedTime,size)`);
+    if(d.files && d.files.length) { dataFileId = d.files[0].id; log(`기존 데이터 파일 있음 (${kb(Number(d.files[0].size) || 0)})`); }
     setSt('stFolder', `✅ 내 드라이브의 "${FOLDER_NAME}" 폴더를 쓸게요.` + (dataFileId ? '\n저장된 데이터가 있어요. [불러오기]로 확인해 보세요.' : ''), 'ok');
     setSt('stData', '백업 파일을 고르거나 샘플 데이터를 쓰세요.');
   } catch(e) { setSt('stFolder', '❌ ' + e.message, 'bad'); log('폴더 오류 ' + e.message); }
@@ -194,8 +194,9 @@ $('btnSample').onclick = () => {
 };
 async function currentVersion() {
   if(!dataFileId) return '';
-  const m = await gapi('GET', `/drive/v3/files/${dataFileId}?fields=version`);
-  return String(m.version || '');
+  // 버전(version)은 내용이 그대로여도 구글이 정리하면서 올라갈 수 있어, 내용이 바뀔 때만 바뀌는 수정본 번호로 비교
+  const m = await gapi('GET', `/drive/v3/files/${dataFileId}?fields=headRevisionId`);
+  return String(m.headRevisionId || '');
 }
 $('btnSave').onclick = async () => {
   if(!pending) return;
@@ -206,8 +207,8 @@ $('btnSave').onclick = async () => {
       const v = await currentVersion();
       if(knownVersion && v !== knownVersion) {
         setSt('stData', '⛔ 다른 기기에서 먼저 저장했어요. 덮어쓰지 않고 멈췄습니다.\n[드라이브에서 불러오기]로 최신 내용을 먼저 받으세요.', 'warn');
-        setSt('stConflict', `✅ 정상 작동: 다른 기기의 저장(버전 ${v})을 감지하고 덮어쓰지 않았어요.`, 'ok');
-        log(`충돌 감지: 내 버전 ${knownVersion}, 드라이브 버전 ${v}`); return;
+        setSt('stConflict', '✅ 정상 작동: 다른 기기의 저장을 감지하고 덮어쓰지 않았어요.', 'ok');
+        log(`충돌 감지: 내가 본 수정본 ${knownVersion.slice(-6)}, 드라이브 수정본 ${v.slice(-6)}`); return;
       }
       if(!knownVersion) {
         setSt('stData', '⚠️ 드라이브에 이미 저장된 데이터가 있어요. 덮어쓰기 전에 [드라이브에서 불러오기]로 먼저 확인해 주세요.', 'warn');
@@ -220,12 +221,12 @@ $('btnSave').onclick = async () => {
     const meta = dataFileId ? {} : {name: DATA_NAME, parents: [folderId], mimeType: 'application/json'};
     const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
     const res = dataFileId
-      ? await gapi('PATCH', `/upload/drive/v3/files/${dataFileId}?uploadType=multipart&fields=id,version,size`, multipart, {'Content-Type': 'multipart/related; boundary=' + boundary})
-      : await gapi('POST', `/upload/drive/v3/files?uploadType=multipart&fields=id,version,size`, multipart, {'Content-Type': 'multipart/related; boundary=' + boundary});
-    dataFileId = res.id; knownVersion = String(res.version || '');
+      ? await gapi('PATCH', `/upload/drive/v3/files/${dataFileId}?uploadType=multipart&fields=id,headRevisionId,size`, multipart, {'Content-Type': 'multipart/related; boundary=' + boundary})
+      : await gapi('POST', `/upload/drive/v3/files?uploadType=multipart&fields=id,headRevisionId,size`, multipart, {'Content-Type': 'multipart/related; boundary=' + boundary});
+    dataFileId = res.id; knownVersion = String(res.headRevisionId || '');
     const ms = Math.round(performance.now() - t0);
     setSt('stData', `✅ 저장했어요 · ${kb(body.length)} · ${(ms / 1000).toFixed(1)}초\n${summary(pending)}`, 'ok');
-    log(`저장 완료 버전 ${knownVersion}, ${kb(body.length)}, ${ms}ms`);
+    log(`저장 완료 수정본 ${knownVersion.slice(-6)}, ${kb(body.length)}, ${ms}ms`);
   } catch(e) { setSt('stData', '❌ ' + e.message, 'bad'); log('저장 오류 ' + e.message); }
 };
 $('btnLoad').onclick = async () => {
@@ -239,7 +240,7 @@ $('btnLoad').onclick = async () => {
     knownVersion = v; pending = d;
     const ms = Math.round(performance.now() - t0);
     setSt('stData', `✅ 불러왔어요 · ${kb(txt.length)} · ${(ms / 1000).toFixed(1)}초\n${summary(d)}`, 'ok');
-    log(`불러오기 완료 버전 ${v}, ${ms}ms`);
+    log(`불러오기 완료 수정본 ${v.slice(-6)}, ${ms}ms`);
   } catch(e) { setSt('stData', '❌ ' + e.message, 'bad'); log('불러오기 오류 ' + e.message); }
   refresh();
 };
