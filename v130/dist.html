@@ -4669,6 +4669,7 @@ async function shareUpdate(memberId) {
       if(_exmCancel) { exmProg(null); showToast('공유를 취소했어요', '✋'); return; }
       k++; exmProg(`사진 준비 중 ${k}/${todo.length} (${(DOC_KINDS[d.kind] || '').replace(/^\S+\s/, '')})`, k / todo.length * 100);
       const full = await docImage(d); if(!full) { miss++; continue; }
+      if(isGd()) { share.docFids[d.id] = 'inl:' + d.id; continue; }   // 드라이브 방식: 사진을 공유 파일 안에 넣음 (사진을 따로 공개하지 않음)
       const blob = await (await fetch(full)).blob();
       const r = await exmSend(blob, exmSafe(`${(DOC_KINDS[d.kind] || '사진').replace(/^\S+\s/, '')}_${m.name}_${d.date || ''}_${d.id.slice(-4)}`) + '.jpg', 'image/jpeg', exmSafe(m.name), `사진 ${k}/${todo.length}`, {priv: true});
       if(!r || !r.ok) { exmProg(null); alert('⚠️ ' + exmErr(r)); return; }
@@ -4677,6 +4678,14 @@ async function shareUpdate(memberId) {
     // 2) 그 회원 기록만 묶어 올리기
     exmProg('회원 화면 업데이트 중…', 100);
     const snap = shareSnapshot(m, share.docFids);
+    if(isGd()) {
+      snap.inl = {};
+      for(const x of snap.docs) {
+        if(!String(x.fid).startsWith('inl:')) continue;
+        const d = (m.docs || []).find(z => 'inl:' + z.id === x.fid), full = d && await docImage(d);
+        if(full) { try { snap.inl[x.fid] = docCanvas(await docLoadImg(full), 1280, 0.8); } catch(e) { snap.inl[x.fid] = full; } }
+      }
+    }
     const r = await exmPost({action: 'sharePut', key: share.key, data: JSON.stringify(snap)}, 120000);
     exmProg(null);
     if(!r || !r.ok) { alert('⚠️ ' + (r && (r.error === 'unknown_action' || r.error === 'not_json') ? SHARE_UPDATE_MSG : exmErr(r))); return; }
