@@ -12496,7 +12496,7 @@ function sendToProgramTool(kind, key) {
 
 // ── 저장본 이력 (이 기기·브라우저의 IndexedDB에 자동 보관) ──────────────
 // 저장/불러오기/복원으로 data가 바뀌기 "직전 상태"를 자동 보관해, 실수로 덮어써도 되돌릴 수 있게 합니다.
-const HIST_DB = 'pt_history', HIST_STORE = 'snaps';
+const HIST_DB = 'pm_history', HIST_STORE = 'snaps';
 const HIST_MIN_GAP_MS = 5 * 60 * 1000;   // 자동 보관 최소 간격 (덮어쓰기 직전 보관은 간격 무시)
 const HIST_HOUR = 3600000, HIST_DAY = 86400000;
 let _histLastAt = 0;
