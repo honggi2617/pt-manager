@@ -215,7 +215,7 @@
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <button class="btn btn-ghost btn-sm" id="libBtn">🖼 동작 사진 라이브러리</button>
       <span class="save-tag" id="saveTag">자동 저장</span>
-      <span style="font-size:10.5px;opacity:.55;">PT 매니저 v1.28.0</span>
+      <span style="font-size:10.5px;opacity:.55;">PT 매니저 v1.28.6</span>
     </div>
   </div>
 </header>
@@ -304,6 +304,493 @@
 <div id="exportStage" style="position:fixed;left:-99999px;top:0;"></div>
 <div class="imgview" id="imgView"><img id="imgViewSrc" alt=""></div>
 
+<script>
+// ══════════ ☁ 구글 드라이브 저장 (구글로 로그인 · B안) ══════════
+//  앱이 서버(Apps Script)에 보내던 요청을 이 기기 안에서 받아, 구매자 본인의 구글 드라이브에 직접 저장합니다.
+//  · 서버 설치 없음: [구글로 로그인] 한 번이면 끝
+//  · 앱이 만든 파일만 다루는 권한(drive.file)만 씀 → 드라이브의 다른 파일은 볼 수 없음
+//  · 저장 위치: 내 드라이브 › "MOVE BASE PT" 폴더
+var GD = {
+  CLIENT_ID: '778713334853-96sja45gi2crvssbaats38im05m7k0c6.apps.googleusercontent.com',
+  SCOPES: 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.file',
+  URL: 'https://gdrive.movebase.invalid/s/gdrive/exec',   // 앱 안에서만 쓰는 가상 주소 (실제로 접속하지 않음)
+  ROOT: 'MOVE BASE PT',
+  API: 'https://www.googleapis.com',
+  CAL_SCOPE: 'https://www.googleapis.com/auth/calendar.app.created',   // 이 앱이 만든 캘린더에만 쓰는 권한 (다른 일정은 못 봄)
+  CAL_NAME: 'PT 수업 일정', CAL_MIN: 50,
+  TOK: 'pm_gd_tok', IDS: 'pm_gd_ids',
+  VER: '1.3.2',
+  CHUNK: 6 * 1024 * 1024,
+  MEDIA_MAX: 2000 * 1024 * 1024
+};
+function gdIsUrl(u) { return String(u || '').indexOf(GD.URL) === 0; }
+function gdTokRead() { try { return JSON.parse(localStorage.getItem(GD.TOK) || 'null'); } catch(e) { return null; } }
+function gdTokValid() { var t = gdTokRead(); return !!(t && t.t && t.exp > Date.now() + 60000); }
+function gdEmail() { var t = gdTokRead(); return (t && t.email) || ''; }
+function gdNewToken() {   // 연결 코드 자리에 넣는 값 (구글 로그인 방식에서는 쓰이지 않음)
+  var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', a = new Uint8Array(24);
+  crypto.getRandomValues(a); return Array.from(a, function(b) { return abc[b % abc.length]; }).join('');
+}
+
+// ── 구글 로그인 (Google Identity Services, 토큰 방식) ──
+var _gdGis = null, _gdClient = null, _gdPending = null;
+function gdLoadGis() {
+  if(window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(true);
+  if(_gdGis) return _gdGis;
+  _gdGis = new Promise(function(res) {
+    var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = function() { res(true); }; s.onerror = function() { _gdGis = null; res(false); };
+    document.head.appendChild(s);
+  });
+  return _gdGis;
+}
+gdLoadGis();   // 미리 불러 두기 (로그인 버튼을 눌렀을 때 바로 창이 뜨도록)
+function gdWantsCal() { try { return typeof gdWantCal === 'function' && !!gdWantCal(); } catch(e) { return false; } }
+function gdHasCal() { var t = gdTokRead(); return !!(t && t.cal); }
+function gdLogin(select, cal) {
+  cal = !!cal || gdWantsCal();
+  // 반드시 사용자가 버튼을 누른 흐름 안에서 부르기 (팝업 차단 방지)
+  return new Promise(function(resolve) {
+    if(!(window.google && google.accounts && google.accounts.oauth2)) {
+      gdLoadGis().then(function(ok) { resolve({ok: false, error: ok ? 'retry' : 'gis', message: ok ? '구글 로그인 준비가 끝났어요. 한 번 더 눌러 주세요.' : '구글 로그인 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'}); });
+      return;
+    }
+    _gdPending = resolve; _gdPending.cal = cal;
+    if(!_gdClient) _gdClient = google.accounts.oauth2.initTokenClient({
+      client_id: GD.CLIENT_ID, scope: GD.SCOPES, include_granted_scopes: true,
+      callback: function(r) { gdOnToken(r); },
+      error_callback: function(e) { var f = _gdPending; _gdPending = null; if(f) f({ok: false, error: 'popup', message: '구글 로그인 창이 닫혔거나 막혔어요. 팝업 차단을 확인하고 다시 눌러 주세요.'}); }
+    });
+    var cur = gdTokRead();
+    _gdClient.requestAccessToken({prompt: select ? 'select_account' : '', hint: (cur && cur.email) || undefined, scope: cal ? GD.SCOPES + ' ' + GD.CAL_SCOPE : GD.SCOPES});
+  });
+}
+function gdOnToken(r) {
+  var f = _gdPending; _gdPending = null;
+  var wantCal = !!(f && f.cal);
+  var done = function(x) { if(f) f(x); };
+  if(!r || r.error) { done({ok: false, error: 'denied', message: '구글 로그인이 취소됐어요.'}); return; }
+  if(!google.accounts.oauth2.hasGrantedAllScopes(r, 'https://www.googleapis.com/auth/drive.file')) {
+    done({ok: false, error: 'no_drive', message: '"Google Drive" 권한에 체크하지 않으셨어요. 다시 로그인해서 Google Drive 항목을 꼭 체크해 주세요.'}); return;
+  }
+  var prev = gdTokRead();
+  var tok = {t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000, email: (prev && prev.email) || '', cal: google.accounts.oauth2.hasGrantedAllScopes(r, GD.CAL_SCOPE)};
+  try { localStorage.setItem(GD.TOK, JSON.stringify(tok)); } catch(e) {}
+  _gdFetch0(GD.API + '/oauth2/v3/userinfo', {headers: {Authorization: 'Bearer ' + tok.t}}).then(function(x) { return x.json(); }).catch(function() { return {}; }).then(function(me) {
+    if(me && me.email) {
+      if(prev && prev.email && prev.email !== me.email) { try { localStorage.removeItem(GD.IDS); } catch(e) {} _gdIds = {}; }
+      tok.email = me.email; try { localStorage.setItem(GD.TOK, JSON.stringify(tok)); } catch(e) {}
+    }
+    gdBanner(false);
+    if(wantCal && !tok.cal) { done({ok: true, email: tok.email, cal: false, message: '"Google 캘린더" 권한에 체크하지 않으셨어요. 캘린더 자동 등록을 쓰려면 다시 켜고 그 항목을 체크해 주세요.'}); return; }
+    done({ok: true, email: tok.email, cal: tok.cal});
+  });
+}
+function gdLogout() {
+  var t = gdTokRead();
+  try { if(t && t.t && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t.t, function() {}); } catch(e) {}
+  try { localStorage.removeItem(GD.TOK); localStorage.removeItem(GD.IDS); } catch(e) {}
+  _gdIds = {};
+}
+
+// ── 로그인이 끊겼을 때 화면 아래 안내 (구글 로그인은 1시간마다 다시 확인이 필요) ──
+function gdBanner(on, kind) {
+  var b = document.getElementById('gdBanner');
+  if(!on) { if(b) b.remove(); return; }
+  if(b && b.getAttribute('data-k') === (kind || 'login')) return;
+  if(b) b.remove();
+  if(!document.body) return;
+  b = document.createElement('div'); b.id = 'gdBanner'; b.setAttribute('data-k', kind || 'login');
+  b.setAttribute('role', 'alert');
+  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:99999;display:flex;gap:10px;align-items:center;background:#1c1c21;color:#f1f1ee;border:1px solid #c8f55a;border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:14px;max-width:calc(100vw - 24px);';
+  b.innerHTML = (kind === 'cal' ? '<span>📅 이 기기에서 구글 캘린더 권한 확인이 필요해요.</span>' : '<span>🔑 구글 연결이 잠시 끊겼어요. 저장하려면 눌러 주세요.</span>') + '<button type="button" style="flex:none;min-height:40px;border:0;border-radius:10px;background:#c8f55a;color:#111;font-weight:800;padding:8px 14px;font-size:14px;cursor:pointer;">' + (kind === 'cal' ? '캘린더 연결' : '구글 계정으로 계속') + '</button>';
+  b.querySelector('button').onclick = kind === 'cal' ? function() { gdLogin(false, true).then(function(r) { if(r.ok && r.cal) { gdBanner(false); try { window.dispatchEvent(new Event('gd-cal-ready')); } catch(e) {} } else if(r.message) alert('⚠️ ' + r.message); }); } : gdRelogin;
+  document.body.appendChild(b);
+}
+function gdRelogin() {
+  return gdLogin(false).then(function(r) {
+    if(!r.ok) { if(r.error !== 'retry') alert('⚠️ ' + r.message); else gdLogin(false); return r; }
+    if(typeof gdAfterRelogin === 'function') { try { gdAfterRelogin(); } catch(e) {} }
+    try { window.dispatchEvent(new Event('gd-relogin')); } catch(e) {}
+    return r;
+  });
+}
+
+// ── 드라이브 API ──
+function gdError(code, message) { var e = new Error(message || code); e.code = code; return e; }
+async function gdApi(method, path, opt) {
+  opt = opt || {};
+  var tok = gdTokRead();
+  if(!tok || !tok.t || tok.exp < Date.now() + 30000) { gdBanner(true); throw gdError('login_needed'); }
+  var h = Object.assign({Authorization: 'Bearer ' + tok.t}, opt.headers || {});
+  var r = await _gdFetch0(path.indexOf('http') === 0 ? path : GD.API + path, {method: method, headers: h, body: opt.body});
+  if(r.status === 401) { try { localStorage.setItem(GD.TOK, JSON.stringify(Object.assign(tok, {exp: 0}))); } catch(e) {} gdBanner(true); throw gdError('login_needed'); }
+  if(opt.raw) return r;
+  if(r.status === 403 || r.status === 429) {
+    var t = await r.text();
+    if(/storageQuota|quotaExceeded/i.test(t)) throw gdError('quota', '구글 드라이브 용량이 부족해 저장할 수 없습니다.');
+    if(/rateLimit|userRateLimit/i.test(t) || r.status === 429) throw gdError('busy', '구글 드라이브가 잠시 바빠요. 잠시 후 다시 시도해 주세요.');
+    throw gdError('forbidden', '구글 드라이브가 요청을 거절했어요 (403). 구글 계정으로 다시 로그인해 주세요.');
+  }
+  if(r.status === 404) throw gdError('not_found', '파일을 찾지 못했어요.');
+  if(!r.ok) throw gdError('drive_error', '구글 드라이브 오류 (' + r.status + ')');
+  var ct = r.headers.get('content-type') || '';
+  return ct.indexOf('json') >= 0 ? r.json() : r.text();
+}
+function gdQ(s) { return encodeURIComponent(s); }
+function gdEsc(s) { return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+function gdPropQ(props) { return Object.keys(props).map(function(k) { return "appProperties has { key='" + gdEsc(k) + "' and value='" + gdEsc(props[k]) + "' }"; }).join(' and '); }
+var GD_FIELDS = 'id,name,mimeType,size,modifiedTime,headRevisionId,description,appProperties';
+async function gdFind(props, parent) {
+  var q = gdPropQ(props) + ' and trashed=false' + (parent ? " and '" + gdEsc(parent) + "' in parents" : '');
+  var r = await gdApi('GET', '/drive/v3/files?q=' + gdQ(q) + '&spaces=drive&orderBy=modifiedTime desc&pageSize=100&fields=' + gdQ('files(' + GD_FIELDS + ')'));
+  return (r && r.files) || [];
+}
+async function gdList(parent, props) {
+  var out = [], tokn = '';
+  var q = "'" + gdEsc(parent) + "' in parents and trashed=false" + (props ? ' and ' + gdPropQ(props) : '');
+  do {
+    var r = await gdApi('GET', '/drive/v3/files?q=' + gdQ(q) + '&spaces=drive&pageSize=1000&fields=' + gdQ('nextPageToken,files(' + GD_FIELDS + ')') + (tokn ? '&pageToken=' + gdQ(tokn) : ''));
+    out = out.concat(r.files || []); tokn = r.nextPageToken || '';
+  } while(tokn);
+  return out;
+}
+// 폴더 (앱이 만든 폴더를 표시(appProperties)로 찾음 · 이름이 바뀌어도 그대로 찾음)
+var _gdIds = (function() { try { return JSON.parse(localStorage.getItem(GD.IDS) || '{}') || {}; } catch(e) { return {}; } })();
+function gdIdsSave() { try { localStorage.setItem(GD.IDS, JSON.stringify(_gdIds)); } catch(e) {} }
+var _gdFolderBusy = {}, _gdChecked = {};
+function gdFolder(key, name, parentKey) {
+  if(_gdFolderBusy[key]) return _gdFolderBusy[key];
+  var p = (async function() {
+    if(_gdIds[key]) {
+      // 기억해 둔 폴더가 휴지통에 갔거나 지워졌으면 새로 찾기 (사용자가 드라이브에서 폴더를 지운 경우)
+      if(_gdChecked[key]) return _gdIds[key];
+      var ok = false;
+      try { var x = await gdApi('GET', '/drive/v3/files/' + _gdIds[key] + '?fields=id,trashed'); ok = x && !x.trashed; } catch(e) { if(e.code !== 'not_found') throw e; }
+      if(ok) { _gdChecked[key] = true; return _gdIds[key]; }
+      Object.keys(_gdIds).forEach(function(k) { delete _gdIds[k]; delete _gdChecked[k]; }); gdIdsSave();
+    }
+    var parent = parentKey ? await gdFolderOf(parentKey) : null;
+    var props = {pmf: key};   // 폴더 표시 (파일 표시 pm 과 겹치지 않게)
+    var f = await gdFind(props, parent);
+    var id = f.length ? f[0].id : (await gdApi('POST', '/drive/v3/files?fields=id', {
+      body: JSON.stringify({name: name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : undefined, appProperties: props}),
+      headers: {'Content-Type': 'application/json'}})).id;
+    _gdIds[key] = id; _gdChecked[key] = true; gdIdsSave();
+    return id;
+  })();
+  _gdFolderBusy[key] = p;
+  p.then(function() { delete _gdFolderBusy[key]; }, function() { delete _gdFolderBusy[key]; });
+  return p;
+}
+function gdFolderOf(key) {
+  if(key === 'root') return gdFolder('root', GD.ROOT, null);
+  if(key === 'hist') return gdFolder('hist', '저장 이력', 'root');
+  if(key === 'photos') return gdFolder('photos', '동작 사진', 'root');
+  if(key === 'media') return gdFolder('media', '운동 사진·영상', 'root');
+  if(key === 'share') return gdFolder('share', '_회원공유', 'media');
+  throw gdError('drive_error', '알 수 없는 폴더');
+}
+async function gdMediaSub(sub) {
+  sub = String(sub || '').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 40);
+  if(!sub) return gdFolderOf('media');
+  return gdFolder('m:' + gdNameKey(sub), sub, 'media');
+}
+// 파일 쓰기 (내용 + 표시를 한 번에)
+async function gdWrite(fileId, parent, name, content, mime, props, desc) {
+  var b = 'pm' + Date.now() + Math.random().toString(36).slice(2);
+  var meta = fileId ? {appProperties: props} : {name: name, parents: [parent], mimeType: mime, appProperties: props};
+  if(desc != null) meta.description = desc;
+  var body = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + b + '\r\nContent-Type: ' + mime + '\r\n\r\n' + content + '\r\n--' + b + '--';
+  return gdApi(fileId ? 'PATCH' : 'POST', '/upload/drive/v3/files' + (fileId ? '/' + fileId : '') + '?uploadType=multipart&fields=' + gdQ(GD_FIELDS), {
+    body: body, headers: {'Content-Type': 'multipart/related; boundary=' + b}});
+}
+function gdRead(id) { return gdApi('GET', '/drive/v3/files/' + id + '?alt=media', {raw: true}).then(function(r) {
+  if(r.status === 404) throw gdError('not_found', '파일을 찾지 못했어요.');
+  if(!r.ok) throw gdError('drive_error', '구글 드라이브 오류 (' + r.status + ')');
+  return r.text(); }); }
+function gdTrash(id) { return gdApi('PATCH', '/drive/v3/files/' + id + '?fields=id', {body: JSON.stringify({trashed: true}), headers: {'Content-Type': 'application/json'}}); }
+function gdPublic(id) { return gdApi('POST', '/drive/v3/files/' + id + '/permissions?fields=id', {body: JSON.stringify({role: 'reader', type: 'anyone'}), headers: {'Content-Type': 'application/json'}}); }
+function gdB64(buf) { var u = new Uint8Array(buf), s = '', i; for(i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+function gdUnb64(s) { var bin = atob(String(s || '')), u = new Uint8Array(bin.length); for(var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function gdUuid() { return (crypto.randomUUID ? crypto.randomUUID() : gdNewToken()).replace(/-/g, ''); }
+
+// ── 회원관리 데이터: 저장·불러오기 (다른 기기가 먼저 저장했으면 덮어쓰지 않음) ──
+async function gdDataFile() { var f = await gdFind({pm: 'data'}, await gdFolderOf('root')); return f[0] || null; }
+var _gdSaveLock = Promise.resolve();
+async function gdSave(p) {
+  var d = p.data;
+  if(!d || typeof d !== 'object' || !d.members) return {ok: false, error: 'no_data'};
+  var root = await gdFolderOf('root'), f = await gdDataFile();
+  var cur = (f && f.appProperties && f.appProperties.savedAt) || '';
+  if(f && cur && String(p.expectedSavedAt || '') !== cur) return {ok: false, conflict: true, serverSavedAt: cur};
+  var t = Date.now(); if(cur && t <= new Date(cur).getTime()) t = new Date(cur).getTime() + 1;
+  var at = new Date(t).toISOString(), mc = String((d.members || []).length), sc = String((d.sessions || []).length);
+  var json = JSON.stringify(d);
+  await gdWrite(f && f.id, root, '회원관리_데이터.json', json, 'application/json', {pm: 'data', savedAt: at, members: mc, sessions: sc});
+  try { await gdHistSnap(json, at, mc, sc); } catch(e) {}   // 저장은 이미 끝남 — 이력 실패로 저장 실패가 되지 않게
+  return {ok: true, savedAt: at};
+}
+// 저장 이력: 1시간에 한 번 사본 · 최근 10개 + 2일 안은 1시간에 1개 + 45일 안은 하루에 1개
+async function gdHistSnap(json, at, mc, sc) {
+  var last = 0; try { last = Number(localStorage.getItem('pm_gd_hist') || 0); } catch(e) {}
+  if(Date.now() - last < 3600000) return;
+  var hist = await gdFolderOf('hist');
+  await gdWrite(null, hist, '회원관리_' + at.replace(/[:.]/g, '-') + '.json', json, 'application/json', {pm: 'hist', at: at, members: mc, sessions: sc});
+  try { localStorage.setItem('pm_gd_hist', String(Date.now())); } catch(e) {}
+  var list = (await gdList(hist, {pm: 'hist'})).sort(function(a, b) { return (b.appProperties.at || '').localeCompare(a.appProperties.at || ''); });
+  var now = Date.now(), hour = {}, day = {};
+  for(var i = 0; i < list.length; i++) {
+    var tt = new Date(list[i].appProperties.at).getTime() || 0, age = now - tt;
+    var hk = Math.floor(tt / 3600000), dk = Math.floor((tt + 9 * 3600000) / 86400000), keep = i < 10;
+    if(!keep && age < 2 * 86400000 && !hour[hk]) keep = true;
+    if(!keep && age < 45 * 86400000 && !day[dk]) keep = true;
+    if(keep) { hour[hk] = true; day[dk] = true; } else { try { await gdTrash(list[i].id); } catch(e) {} }
+  }
+}
+async function gdHistory() {
+  var f = await gdDataFile(), list = [];
+  if(f && f.appProperties) list.push({savedAt: f.appProperties.savedAt, members: Number(f.appProperties.members) || 0, sessions: Number(f.appProperties.sessions) || 0});
+  var hist = await gdList(await gdFolderOf('hist'), {pm: 'hist'});
+  hist.forEach(function(h) { var a = h.appProperties || {}; if(!list.some(function(x) { return x.savedAt === a.at; })) list.push({savedAt: a.at, members: Number(a.members) || 0, sessions: Number(a.sessions) || 0}); });
+  list.sort(function(a, b) { return String(b.savedAt).localeCompare(String(a.savedAt)); });
+  return {ok: true, list: list};
+}
+async function gdVersion(at) {
+  var f = await gdDataFile();
+  if(f && f.appProperties && f.appProperties.savedAt === at) return {ok: true, savedAt: at, data: JSON.parse(await gdRead(f.id))};
+  var h = await gdFind({pm: 'hist', at: String(at)}, await gdFolderOf('hist'));
+  if(!h.length) return {ok: false, error: 'not_found'};
+  return {ok: true, savedAt: at, data: JSON.parse(await gdRead(h[0].id))};
+}
+
+// ── 운동 프로그램 · 동작 사진 ──
+async function gdProgFile() { var f = await gdFind({pm: 'program'}, await gdFolderOf('root')); return f[0] || null; }
+async function gdPull() {
+  var f = await gdProgFile(), rev = 0, db = null;
+  if(f) { rev = Number((f.appProperties || {}).rev) || 0; db = JSON.parse(await gdRead(f.id)); }
+  var ph = await gdList(await gdFolderOf('photos'), {pm: 'photo'});
+  return {ok: true, rev: rev, db: db, photos: ph.map(function(x) { var a = x.appProperties || {}; return {name: x.description || '', id: a.pid, ts: Number(a.ts) || 0, hash: a.hash || ''}; })};
+}
+async function gdPushDB(p) {
+  var db = p.db;
+  if(!db || typeof db !== 'object' || !db.members) return {ok: false, error: 'no_data'};
+  var f = await gdProgFile(), cur = f ? Number((f.appProperties || {}).rev) || 0 : 0;
+  if(cur > 0 && Number(p.baseRev || 0) !== cur) return {ok: false, conflict: true, rev: cur, db: JSON.parse(await gdRead(f.id))};
+  var rev = cur + 1;
+  await gdWrite(f && f.id, await gdFolderOf('root'), '운동프로그램_데이터.json', JSON.stringify(db), 'application/json', {pm: 'program', rev: String(rev), members: String((db.members || []).length)});
+  return {ok: true, rev: rev};
+}
+// 사진 이름은 길 수 있어(한글 동작명) 파일 설명에 그대로 두고, 찾을 때는 짧은 표시값(nk)으로 찾음
+function gdNameKey(n) { n = String(n || ''); var h = 0x811c9dc5; for(var i = 0; i < n.length; i++) { h ^= n.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16) + '.' + n.length; }
+async function gdPhoto(id) {
+  var f = await gdFind({pm: 'photo', pid: String(id)}, await gdFolderOf('photos'));
+  if(!f.length) return {ok: false, error: 'not_found'};
+  var a = f[0].appProperties || {};
+  return {ok: true, data: await gdRead(f[0].id), name: f[0].description || '', ts: Number(a.ts) || 0, hash: a.hash || ''};
+}
+async function gdPushPhoto(p) {
+  var name = String(p.name || ''), data = String(p.data || '');
+  if(!name || data.indexOf('data:image/') !== 0) return {ok: false, error: 'bad_photo'};
+  if(data.length > 4000000) return {ok: false, error: 'too_large', message: '사진이 너무 큽니다.'};
+  var dir = await gdFolderOf('photos'), f = (await gdFind({pm: 'photo', nk: gdNameKey(name)}, dir)).filter(function(x) { return (x.description || '') === name; });
+  var id = f.length ? (f[0].appProperties || {}).pid : gdUuid();
+  await gdWrite(f.length ? f[0].id : null, dir, name.replace(/[\\\/:*?"<>|§]/g, ' ').trim().slice(0, 120) + '.txt', data, 'text/plain', {pm: 'photo', nk: gdNameKey(name), pid: id, ts: String(Number(p.ts) || Date.now()), hash: String(p.hash || '').slice(0, 60)}, name);
+  return {ok: true, id: id};
+}
+async function gdDeletePhoto(name) {
+  var f = (await gdFind({pm: 'photo', nk: gdNameKey(name)}, await gdFolderOf('photos'))).filter(function(x) { return (x.description || '') === String(name || ''); });
+  for(var i = 0; i < f.length; i++) await gdTrash(f[i].id);
+  return {ok: true};
+}
+
+// ── 운동 사진·영상 (큰 영상도 나눠서 이어 올리기) ──
+var _gdUp = {};
+async function gdQuota() {
+  var r = await gdApi('GET', '/drive/v3/about?fields=storageQuota');
+  var q = (r && r.storageQuota) || {};
+  return {ok: true, limit: Number(q.limit) || 0, used: Number(q.usage) || 0};
+}
+function gdQuotaErr(need) { return {ok: false, error: 'quota', need: need || 0, message: '구글 드라이브 용량이 부족해 저장할 수 없습니다.'}; }
+async function gdMediaStart(p) {
+  var size = Number(p.size) || 0, mime = String(p.mime || 'application/octet-stream');
+  var name = String(p.name || 'media').replace(/[\\\/:*?"<>|]/g, ' ').slice(0, 180);
+  if(size <= 0 || size > GD.MEDIA_MAX) return {ok: false, error: 'bad_size', message: '파일 크기를 확인할 수 없거나 너무 큽니다.'};
+  var q = await gdQuota();
+  if(q.limit > 0 && q.limit - q.used < size) return gdQuotaErr(size);
+  var folder = await gdMediaSub(p.folder);
+  var r = await gdApi('POST', '/upload/drive/v3/files?uploadType=resumable&fields=' + gdQ('id,name'), {raw: true,
+    body: JSON.stringify({name: name, mimeType: mime, parents: [folder], appProperties: {pm: 'media'}}),
+    headers: {'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size)}});
+  var txt = r.ok ? '' : await r.text();
+  if(/storageQuota|quotaExceeded/i.test(txt)) return gdQuotaErr(size);
+  var url = r.headers.get('Location') || r.headers.get('location');
+  if(!r.ok || !url) return {ok: false, error: 'drive_error', message: '드라이브 업로드를 시작하지 못했습니다 (' + r.status + ')'};
+  var uid = gdUuid();
+  // 회원 공유용 사진(priv)도 '링크가 있는 사람만 보기'로 둠 — 서버 없이 회원 화면이 직접 읽어야 하기 때문 (파일 주소는 추측할 수 없는 값)
+  _gdUp[uid] = {url: url, size: size, mime: mime, priv: false};
+  return {ok: true, uid: uid, chunk: GD.CHUNK};
+}
+async function gdMediaChunk(p) {
+  var up = _gdUp[String(p.uid || '')];
+  if(!up) return {ok: false, error: 'expired', message: '업로드 시간이 지나 처음부터 다시 올려 주세요.'};
+  var start = Number(p.start) || 0, bytes = gdUnb64(p.data);
+  if(!bytes.length) return {ok: false, error: 'no_data'};
+  var end = start + bytes.length - 1;
+  var r = await gdApi('PUT', up.url, {raw: true, body: bytes, headers: {'Content-Range': 'bytes ' + start + '-' + end + '/' + up.size}});
+  if(r.status === 308) {
+    var rg = r.headers.get('Range') || '', m = /bytes=0-(\d+)/.exec(rg);
+    return {ok: true, done: false, next: m ? Number(m[1]) + 1 : end + 1};
+  }
+  if(r.status === 200 || r.status === 201) {
+    var f = await r.json(), shared = true;
+    if(!up.priv) { try { await gdPublic(f.id); } catch(e) { shared = false; } }
+    delete _gdUp[p.uid];
+    return {ok: true, done: true, id: f.id, name: f.name, shared: shared};
+  }
+  var txt = await r.text();
+  if(/storageQuota|quotaExceeded/i.test(txt)) return gdQuotaErr(up.size);
+  return {ok: false, error: 'drive_error', message: '드라이브 저장 중 오류 (' + r.status + ')'};
+}
+async function gdMediaGet(id) {
+  var meta = await gdApi('GET', '/drive/v3/files/' + id + '?fields=' + gdQ('id,size,mimeType'));
+  if(Number(meta.size) > 8 * 1024 * 1024) return {ok: false, error: 'too_big'};
+  var r = await gdApi('GET', '/drive/v3/files/' + id + '?alt=media', {raw: true});
+  if(!r.ok) return {ok: false, error: 'not_found'};
+  return {ok: true, mime: meta.mimeType || r.headers.get('content-type') || 'image/jpeg', data: gdB64(await r.arrayBuffer())};
+}
+
+// ── 구글 캘린더 ("PT 수업 일정" 캘린더를 이 앱이 따로 만들어 거기에만 넣음) ──
+var _gdCalBusy = null;
+async function gdCalRaw(method, path, body) {
+  var r = await gdApi(method, 'https://www.googleapis.com/calendar/v3' + path, {raw: true, body: body ? JSON.stringify(body) : undefined, headers: body ? {'Content-Type': 'application/json'} : {}});
+  if(r.status === 403) {
+    var t = await r.text();
+    if(/insufficient|scope|PERMISSION/i.test(t)) { var k = gdTokRead(); if(k) { k.cal = false; try { localStorage.setItem(GD.TOK, JSON.stringify(k)); } catch(e) {} } gdBanner(true, 'cal'); throw gdError('cal_scope', '구글 캘린더 권한이 필요해요. 화면 아래 [캘린더 연결]을 눌러 주세요.'); }
+    if(/rateLimit|quota/i.test(t)) throw gdError('busy', '구글 캘린더가 잠시 바빠요. 잠시 후 다시 시도해 주세요.');
+    throw gdError('forbidden', '구글 캘린더가 요청을 거절했어요 (403).');
+  }
+  return r;
+}
+function gdCalId() {
+  if(_gdCalBusy) return _gdCalBusy;
+  var p = (async function() {
+    if(!gdHasCal()) { gdBanner(true, 'cal'); throw gdError('cal_scope', '구글 캘린더 권한이 필요해요. 화면 아래 [캘린더 연결]을 눌러 주세요.'); }
+    var root = await gdFolderOf('root'), id = _gdIds.cal || '';
+    if(!id) { var meta = await gdApi('GET', '/drive/v3/files/' + root + '?fields=appProperties'); id = (meta.appProperties || {}).calId || ''; }
+    if(id) { var chk = await gdCalRaw('GET', '/calendars/' + encodeURIComponent(id)); if(chk.ok) { _gdIds.cal = id; gdIdsSave(); return id; } }
+    // 없으면 새로 만들고, 다른 기기도 찾을 수 있게 "MOVE BASE PT" 폴더에 표시
+    var mk = await gdCalRaw('POST', '/calendars', {summary: GD.CAL_NAME, timeZone: 'Asia/Seoul', description: 'MOVE BASE PT 앱이 수업·업무 일정을 넣는 캘린더'});
+    if(!mk.ok) throw gdError('drive_error', '구글 캘린더를 만들지 못했어요 (' + mk.status + ')');
+    id = (await mk.json()).id;
+    await gdApi('PATCH', '/drive/v3/files/' + root + '?fields=id', {body: JSON.stringify({appProperties: {calId: id}}), headers: {'Content-Type': 'application/json'}});
+    _gdIds.cal = id; gdIdsSave();
+    return id;
+  })();
+  _gdCalBusy = p; p.then(function() { _gdCalBusy = null; }, function() { _gdCalBusy = null; });
+  return p;
+}
+function gdKst(date, time) {
+  date = String(date || ''); time = String(time || '');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(time)) return null;
+  if(time.length === 4) time = '0' + time;
+  return new Date(date + 'T' + time + ':00+09:00');
+}
+function gdKstIso(d) { var k = new Date(d.getTime() + 9 * 3600000); return k.toISOString().slice(0, 19) + '+09:00'; }
+async function gdAddCal(p) {
+  var start = gdKst(p.date, p.time);
+  if(!start) return {ok: false, error: 'bad_time', message: '날짜·시간 형식이 올바르지 않습니다.'};
+  var min = Number(p.durationMin) || 0, end = null;
+  if(min > 0) end = new Date(start.getTime() + min * 60000);
+  else if(p.timeEnd) { end = gdKst(p.date, p.timeEnd); if(end && end <= start) end = new Date(end.getTime() + 86400000); }
+  if(!end) end = new Date(start.getTime() + GD.CAL_MIN * 60000);
+  var cid = await gdCalId();
+  var r = await gdCalRaw('POST', '/calendars/' + encodeURIComponent(cid) + '/events', {
+    summary: String(p.memberName || 'PT 수업').slice(0, 200), description: String(p.note || '').slice(0, 4000),
+    start: {dateTime: gdKstIso(start), timeZone: 'Asia/Seoul'}, end: {dateTime: gdKstIso(end), timeZone: 'Asia/Seoul'}});
+  if(r.status === 404) { delete _gdIds.cal; gdIdsSave(); return {ok: false, error: 'not_found', message: '캘린더를 찾지 못했어요. 다시 시도해 주세요.'}; }
+  if(!r.ok) return {ok: false, error: 'drive_error', message: '구글 캘린더 등록 오류 (' + r.status + ')'};
+  return {ok: true, eventId: (await r.json()).id};
+}
+async function gdDelCal(p) {
+  var id = String(p.eventId || '');
+  if(!id) return {ok: false, error: 'no_event'};
+  var cid = await gdCalId();
+  var r = await gdCalRaw('DELETE', '/calendars/' + encodeURIComponent(cid) + '/events/' + encodeURIComponent(id));
+  if(r.status === 404 || r.status === 410) return {ok: false, notFound: true};
+  if(!r.ok && r.status !== 204) return {ok: false, error: 'drive_error', message: '구글 캘린더 삭제 오류 (' + r.status + ')'};
+  return {ok: true};
+}
+
+// ── 회원 공유 (회원 전용 읽기 화면) ──
+function gdShareKeyOk(k) { return /^[A-Za-z0-9]{24,64}$/.test(String(k || '')); }
+async function gdSharePut(p) {
+  var key = String(p.key || ''), body = String(p.data || '');
+  if(!gdShareKeyOk(key)) return {ok: false, error: 'bad_key'};
+  if(!body || body.length > 20 * 1024 * 1024) return {ok: false, error: 'bad_size'};
+  try { JSON.parse(body); } catch(e) { return {ok: false, error: 'bad_json'}; }
+  var dir = await gdFolderOf('share'), f = await gdFind({pm: 'share', key: key}, dir);
+  var w = await gdWrite(f.length ? f[0].id : null, dir, 'share_' + key.slice(0, 6) + '.json', body, 'application/json', {pm: 'share', key: key});
+  if(!f.length) await gdPublic(w.id);
+  return {ok: true, at: new Date().toISOString(), fid: w.id};
+}
+async function gdShareDel(key) {
+  // 링크 끊기: 공유 사본만 완전히 지움 (휴지통에 두면 링크로 계속 열릴 수 있음) — 회원 데이터 원본은 그대로
+  var f = await gdFind({pm: 'share', key: String(key || '')}, await gdFolderOf('share'));
+  for(var i = 0; i < f.length; i++) await gdApi('DELETE', '/drive/v3/files/' + f[i].id, {raw: true});
+  return {ok: true};
+}
+
+// ── 요청 나눠 받기 (서버 코드와 같은 모양으로 답함) ──
+async function gdHandle(action, p) {
+  switch(action) {
+    case 'ping': return {ok: true, app: 'pt-manager', version: GD.VER, ready: true, connected: true, drive: true};
+    case 'claim': return {ok: true, claimed: false};
+    case 'load': { var f = await gdDataFile(); if(!f) return {ok: true, data: null, savedAt: null};
+      return {ok: true, data: JSON.parse(await gdRead(f.id)), savedAt: (f.appProperties || {}).savedAt || f.modifiedTime}; }
+    case 'save': { var job = _gdSaveLock.then(function() { return gdSave(p); }); _gdSaveLock = job.catch(function() {}); return job; }
+    case 'history': return gdHistory();
+    case 'version': return gdVersion(String(p.at || ''));
+    case 'addCalendar': return gdAddCal(p);
+    case 'deleteCalendar': return gdDelCal(p);
+    case 'pull': return gdPull();
+    case 'pushDB': return gdPushDB(p);
+    case 'photo': return gdPhoto(String(p.id || ''));
+    case 'pushPhoto': return gdPushPhoto(p);
+    case 'deletePhoto': return gdDeletePhoto(String(p.name || ''));
+    case 'mediaQuota': return gdQuota();
+    case 'mediaStart': return gdMediaStart(p);
+    case 'mediaChunk': return gdMediaChunk(p);
+    case 'mediaDelete': await gdTrash(String(p.id || '')); return {ok: true};
+    case 'mediaGet': return gdMediaGet(String(p.id || ''));
+    case 'sharePut': return gdSharePut(p);
+    case 'shareDel': return gdShareDel(p.key);
+  }
+  return {ok: false, error: 'unknown_action'};
+}
+function gdErrOut(e) {
+  var code = (e && e.code) || 'drive_error';
+  if(code === 'login_needed') return {ok: false, error: 'login_needed', message: '구글 로그인이 필요해요. 화면 아래 [구글 계정으로 계속]을 눌러 주세요.'};
+  if(code === 'quota') return gdQuotaErr(0);
+  if(code === 'cal_scope') return {ok: false, error: 'cal_scope', message: e.message};
+  return {ok: false, error: code === 'busy' ? 'busy' : code, message: (e && e.message) || '구글 드라이브에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'};
+}
+// 가상 주소로 가는 요청만 가로챔 (다른 요청은 그대로)
+var _gdFetch0 = window.fetch.bind(window);
+window.fetch = function(input, init) {
+  var url = typeof input === 'string' ? input : (input && input.url) || '';
+  if(!gdIsUrl(url)) return _gdFetch0(input, init);
+  return (async function() {
+    var p = {};
+    var qi = url.indexOf('?');
+    if(qi >= 0) new URLSearchParams(url.slice(qi + 1)).forEach(function(v, k) { p[k] = v; });
+    if(init && typeof init.body === 'string' && init.body) { try { Object.assign(p, JSON.parse(init.body)); } catch(e) {} }
+    var out;
+    try { out = await gdHandle(String(p.action || 'ping'), p); } catch(e) { out = gdErrOut(e); }
+    return new Response(JSON.stringify(out), {status: 200, headers: {'Content-Type': 'application/json'}});
+  })();
+};
+</script>
 <script>
 (function(){
   "use strict";
@@ -1426,6 +1913,7 @@
     });
   }
 
+  window.addEventListener('gd-relogin', function(){ if(SYNC.on) syncNow(false); });
   function syncNow(manual){
     if(!SYNC.on){ if(manual) alert('동기화가 설정되지 않았어요.\n\n회원관리 앱의 [설정 › 데이터 저장]에서 내 구글 시트를 연결한 뒤,\n회원관리 메뉴의 "운동프로그램 제공 열기"로 이 화면을 열어 주세요.'); return Promise.resolve(); }
     if(SYNC.busy) return Promise.resolve();

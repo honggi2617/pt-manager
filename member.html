@@ -99,7 +99,9 @@
 <script>
 (function(){
 'use strict';
-var H = new URLSearchParams(location.hash.slice(1)), ID = H.get('u') || '', KEY = H.get('k') || '';
+var H = new URLSearchParams(location.hash.slice(1)), ID = H.get('u') || '', KEY = H.get('k') || '', DF = H.get('d') || '';
+// 구글 드라이브 방식(#d=공유 파일): 판매자가 만든 '공개 파일 읽기 전용' API 키로 읽음 (구매자의 로그인 필요 없음)
+var GD_KEY = 'AIzaSyCQmZAmz0ii2tuq0pylXjpnQAxsMWkzZTY';   // Drive API만 · honggi2617.github.io / app.movebase.co.kr 에서만 쓰도록 제한된 키
 var SRV = 'https://script.google.com/macros/s/' + ID + '/exec';
 var D = null, TAB = 'sum', OPEN = {}, EXSEL = '', PHK = 'all', BA = null;
 var KIND = {body: '눈바디', weight: '체중', meal: '식단'};
@@ -109,7 +111,16 @@ function fd(s){ if(!s) return ''; var d = new Date(s + 'T00:00:00'); return (d.g
 function fdl(s){ if(!s) return ''; var d = new Date(s + 'T00:00:00'); return d.getFullYear() + '. ' + (d.getMonth()+1) + '. ' + d.getDate() + '.'; }
 function num(v){ v = parseFloat(v); return isNaN(v) ? null : v; }
 function r1(v){ return Math.round(v * 10) / 10; }
-function call(body){ body.key = KEY; return fetch(SRV, {method: 'POST', body: JSON.stringify(body)}).then(function(r){ return r.text(); }).then(function(t){ return JSON.parse(t); }); }
+function gdGet(id){ return fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media&key=' + encodeURIComponent(GD_KEY)); }
+function gdCall(body){
+  if(!GD_KEY) return Promise.resolve({ok: false, error: 'not_ready', message: '회원 화면을 준비 중이에요. 잠시 후 다시 열어 주세요.'});
+  if(body.action === 'shareGet') return gdGet(DF).then(function(r){ if(r.status === 404 || r.status === 403) return {ok: false, error: 'not_found', message: '공유가 끝났거나 없는 링크예요. 트레이너에게 새 링크를 받아 주세요.'}; return r.text().then(function(t){ return {ok: true, data: JSON.parse(t)}; }); });
+  if(body.action === 'shareImg' && String(body.fid).indexOf('inl:') === 0){ var u = D && D.inl && D.inl[body.fid], mm = /^data:([^;]+);base64,(.*)$/.exec(u || ''); return Promise.resolve(mm ? {ok: true, mime: mm[1], data: mm[2]} : {ok: false}); }
+  if(body.action === 'shareImg') return gdGet(body.fid).then(function(r){ if(!r.ok) return {ok: false}; var mime = r.headers.get('content-type') || 'image/jpeg';
+    return r.arrayBuffer().then(function(b){ var u = new Uint8Array(b), s = ''; for(var i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return {ok: true, mime: mime, data: btoa(s)}; }); });
+  return Promise.resolve({ok: false, error: 'unknown_action'});
+}
+function call(body){ if(DF) return gdCall(body); body.key = KEY; return fetch(SRV, {method: 'POST', body: JSON.stringify(body)}).then(function(r){ return r.text(); }).then(function(t){ return JSON.parse(t); }); }
 
 // ── 사진: 공유 키로 받아서 이 기기에 보관 ──
 var _db = null;
@@ -256,7 +267,7 @@ function show(d){ D = d; D.logs = D.logs || []; D.inbody = D.inbody || []; D.med
   var at = D.at ? new Date(D.at) : null; $('sub').textContent = at ? '트레이너 업데이트 ' + (at.getMonth() + 1) + '월 ' + at.getDate() + '일 ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
   $('tabs').style.display = ''; render(); }
 function fail(t, m, retry){ $('sub').textContent = ''; $('main').innerHTML = '<div class="err"><b>' + esc(t) + '</b>' + esc(m) + (retry ? '<br><button onclick="location.reload()">다시 시도</button>' : '') + '</div>'; }
-if(!/^[A-Za-z0-9_-]{10,}$/.test(ID) || !/^[A-Za-z0-9]{24,64}$/.test(KEY)){ fail('링크가 올바르지 않아요', '트레이너에게 받은 링크 전체를 그대로 열어 주세요.'); return; }
+if(!/^[A-Za-z0-9_-]{10,}$/.test(DF || ID) || !/^[A-Za-z0-9]{24,64}$/.test(KEY)){ fail('링크가 올바르지 않아요', '트레이너에게 받은 링크 전체를 그대로 열어 주세요.'); return; }
 var cached = null; try { cached = JSON.parse(localStorage.getItem('ptmv_' + KEY) || 'null'); } catch(e){}
 if(cached) show(cached);
 call({action: 'shareGet'}).then(function(r){
