@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="내 운동 기록">
+<meta name="theme-color" content="#1f3a4d">
+<link rel="apple-touch-icon" href="icon-pt.png">
+<title>내 운동 기록</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  :root{--navy:#1f3a4d;--orange:#c2693a;--ink:#23282d;--mute:#5c6670;--faint:#9a9488;--line:#eee9e0;--cream:#fbfaf6;--bg:#f4f2ec;--card:#fff;--good:#2f7d55;--bad:#b4532d;}
+  html,body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;-webkit-text-size-adjust:100%;}
+  body{padding-bottom:calc(30px + env(safe-area-inset-bottom));}
+  .top{background:var(--navy);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 18px 14px;}
+  .top h1{font-size:21px;font-weight:800;letter-spacing:-.3px;}
+  .top .sub{font-size:12px;opacity:.7;margin-top:4px;}
+  .ro{display:inline-block;font-size:10.5px;font-weight:700;background:rgba(255,255,255,.15);border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:2px;}
+  .tabs{position:sticky;top:0;z-index:20;display:flex;gap:4px;overflow-x:auto;background:var(--navy);padding:0 10px 10px;scrollbar-width:none;}
+  .tabs::-webkit-scrollbar{display:none;}
+  .tabs button{flex:none;border:none;background:rgba(255,255,255,.1);color:rgba(255,255,255,.8);font-size:14px;font-weight:700;padding:8px 14px;border-radius:18px;}
+  .tabs button.on{background:#fff;color:var(--navy);}
+  .wrap{max-width:760px;margin:0 auto;padding:14px 14px 0;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
+  .card h2{font-size:15px;font-weight:800;color:var(--navy);margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+  .card h2 i{width:10px;height:10px;border-radius:3px;background:var(--orange);display:inline-block;}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .chip{background:var(--cream);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:12px;color:var(--mute);}
+  .chip b{display:block;font-size:17px;color:var(--navy);margin-top:2px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th{font-size:11.5px;color:var(--faint);font-weight:700;text-align:right;padding:6px 4px;border-bottom:1px solid var(--line);}
+  th:first-child,td:first-child{text-align:left;}
+  td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;}
+  tr:last-child td{border-bottom:none;}
+  .up{color:var(--bad);font-weight:700;} .dn{color:var(--good);font-weight:700;} .zero{color:var(--mute);font-weight:700;}
+  .note{font-size:12px;color:var(--faint);line-height:1.5;}
+  .empty{text-align:center;color:var(--faint);font-size:13px;padding:22px 0;}
+  .chartbox{position:relative;height:220px;margin-bottom:8px;}
+  .log{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden;}
+  .log-h{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  .log-h .d{font-weight:800;font-size:15px;color:var(--navy);min-width:86px;}
+  .log-h .p{flex:1;font-size:13px;color:var(--mute);}
+  .log-h .v{font-size:12px;color:var(--faint);}
+  .log-h .ar{color:var(--faint);transition:transform .2s;}
+  .log.open .log-h .ar{transform:rotate(90deg);}
+  .log-b{display:none;border-top:1px solid var(--line);padding:6px 14px 12px;}
+  .log.open .log-b{display:block;}
+  .ex{padding:10px 0;border-bottom:1px dashed var(--line);}
+  .ex:last-child{border-bottom:none;}
+  .ex-n{font-size:15px;font-weight:800;}
+  .ex-n .amp{color:#0a7a5f;}
+  .badge{display:inline-block;font-size:11px;font-weight:800;color:#fff;background:#0a7a5f;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:2px;}
+  .tool{font-size:11px;font-weight:700;color:var(--mute);background:#f2efe8;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:2px;}
+  .sets{font-size:14px;font-weight:700;color:var(--navy);white-space:pre-line;line-height:1.6;margin-top:3px;}
+  .st{font-size:12px;color:var(--mute);margin-top:2px;}
+  .desc{font-size:13px;color:var(--ink);background:var(--cream);border-radius:8px;padding:7px 10px;margin-top:6px;white-space:pre-wrap;line-height:1.55;}
+  .flow{font-size:13px;color:var(--mute);margin-top:8px;}
+  .flow b{color:var(--ink);}
+  .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+  .th{position:relative;width:86px;height:86px;border-radius:10px;overflow:hidden;background:#ece8df;border:none;padding:0;flex:none;}
+  .th img{width:100%;height:100%;object-fit:cover;display:block;}
+  .th .ic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;background:rgba(0,0,0,.25);}
+  .th small{position:absolute;left:0;right:0;bottom:0;font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:2px 4px;text-align:left;}
+  .vid{background:#1f3a4d;}
+  select{width:100%;font-size:15px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);margin-bottom:10px;}
+  .filt{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;}
+  .filt button{border:1px solid var(--line);background:#fff;color:var(--mute);font-size:13px;font-weight:700;padding:6px 12px;border-radius:16px;}
+  .filt button.on{background:var(--navy);color:#fff;border-color:var(--navy);}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;}
+  .grid .th{width:100%;height:auto;aspect-ratio:3/4;}
+  .ba{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .ba div{text-align:center;font-size:12px;color:var(--mute);}
+  .ba .th{width:100%;height:auto;aspect-ratio:3/4;margin-bottom:4px;}
+  .ba select{font-size:13px;padding:7px;margin:0;}
+  .lb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:none;flex-direction:column;}
+  .lb.on{display:flex;}
+  .lb-top{display:flex;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;color:#fff;font-size:14px;gap:10px;}
+  .lb-top span{flex:1;}
+  .lb button{border:none;background:rgba(255,255,255,.15);color:#fff;border-radius:10px;font-size:16px;padding:9px 14px;}
+  .lb-img{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:0 8px;}
+  .lb-img img{max-width:100%;max-height:100%;object-fit:contain;}
+  .lb-nav{display:flex;justify-content:space-between;padding:10px 12px calc(14px + env(safe-area-inset-bottom));}
+  .err{margin:40px 18px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;text-align:center;line-height:1.7;color:var(--mute);}
+  .err b{display:block;color:var(--ink);font-size:16px;margin-bottom:6px;}
+  .err button{margin-top:12px;border:none;background:var(--navy);color:#fff;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:700;}
+  .foot{text-align:center;font-size:11px;color:var(--faint);margin:18px 0 6px;}
+</style>
+</head>
+<body>
+<div class="top"><h1 id="ttl">운동 기록</h1><div class="sub" id="sub">불러오는 중…</div></div>
+<div class="tabs" id="tabs" style="display:none">
+  <button data-t="sum" class="on">요약</button><button data-t="ib">체성분</button><button data-t="log">운동 기록</button><button data-t="ex">운동별</button><button data-t="ph">사진</button>
+</div>
+<div class="wrap" id="main"></div>
+<div class="lb" id="lb"><div class="lb-top"><span id="lbCap"></span><button onclick="lbClose()">✕</button></div><div class="lb-img"><img id="lbImg" alt=""></div><div class="lb-nav"><button onclick="lbGo(-1)">‹ 이전</button><button onclick="lbGo(1)">다음 ›</button></div></div>
+<script>
+(function(){
+'use strict';
+var H = new URLSearchParams(location.hash.slice(1)), ID = H.get('u') || '', KEY = H.get('k') || '', DF = H.get('d') || '';
+// 구글 드라이브 방식(#d=공유 파일): 판매자가 만든 '공개 파일 읽기 전용' API 키로 읽음 (구매자의 로그인 필요 없음)
+var GD_KEY = '';
+var SRV = 'https://script.google.com/macros/s/' + ID + '/exec';
+var D = null, TAB = 'sum', OPEN = {}, EXSEL = '', PHK = 'all', BA = null;
+var KIND = {body: '눈바디', weight: '체중', meal: '식단'};
+var $ = function(id){ return document.getElementById(id); };
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fd(s){ if(!s) return ''; var d = new Date(s + 'T00:00:00'); return (d.getMonth()+1) + '/' + d.getDate() + ' (' + '일월화수목금토'[d.getDay()] + ')'; }
+function fdl(s){ if(!s) return ''; var d = new Date(s + 'T00:00:00'); return d.getFullYear() + '. ' + (d.getMonth()+1) + '. ' + d.getDate() + '.'; }
+function num(v){ v = parseFloat(v); return isNaN(v) ? null : v; }
+function r1(v){ return Math.round(v * 10) / 10; }
+function gdGet(id){ return fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media&key=' + encodeURIComponent(GD_KEY)); }
+function gdCall(body){
+  if(!GD_KEY) return Promise.resolve({ok: false, error: 'not_ready', message: '회원 화면을 준비 중이에요. 잠시 후 다시 열어 주세요.'});
+  if(body.action === 'shareGet') return gdGet(DF).then(function(r){ if(r.status === 404 || r.status === 403) return {ok: false, error: 'not_found', message: '공유가 끝났거나 없는 링크예요. 트레이너에게 새 링크를 받아 주세요.'}; return r.text().then(function(t){ return {ok: true, data: JSON.parse(t)}; }); });
+  if(body.action === 'shareImg') return gdGet(body.fid).then(function(r){ if(!r.ok) return {ok: false}; var mime = r.headers.get('content-type') || 'image/jpeg';
+    return r.arrayBuffer().then(function(b){ var u = new Uint8Array(b), s = ''; for(var i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return {ok: true, mime: mime, data: btoa(s)}; }); });
+  return Promise.resolve({ok: false, error: 'unknown_action'});
+}
+function call(body){ if(DF) return gdCall(body); body.key = KEY; return fetch(SRV, {method: 'POST', body: JSON.stringify(body)}).then(function(r){ return r.text(); }).then(function(t){ return JSON.parse(t); }); }
+
+// ── 사진: 공유 키로 받아서 이 기기에 보관 ──
+var _db = null;
+function idb(){ if(_db) return _db; _db = new Promise(function(res){ try { var q = indexedDB.open('pt_member_view', 1); q.onupgradeneeded = function(){ q.result.createObjectStore('img'); }; q.onsuccess = function(){ res(q.result); }; q.onerror = function(){ res(null); }; } catch(e){ res(null); } }); return _db; }
+function iget(k){ return idb().then(function(db){ if(!db) return null; return new Promise(function(r){ try { var t = db.transaction('img').objectStore('img').get(k); t.onsuccess = function(){ r(t.result || null); }; t.onerror = function(){ r(null); }; } catch(e){ r(null); } }); }); }
+function iput(k, v){ return idb().then(function(db){ if(!db) return; try { db.transaction('img', 'readwrite').objectStore('img').put(v, k); } catch(e){} }); }
+var IMG = {}, Q = [], RUN = 0;
+function img(fid){ if(IMG[fid]) return IMG[fid]; IMG[fid] = new Promise(function(res){ Q.push({fid: fid, res: res}); pump(); }); return IMG[fid]; }
+function pump(){ while(RUN < 3 && Q.length){ (function(j){ RUN++;
+  iget(KEY + ':' + j.fid).then(function(v){ if(v) return v; return call({action: 'shareImg', fid: j.fid}).then(function(r){ if(r && r.ok && r.data){ var u = 'data:' + (r.mime || 'image/jpeg') + ';base64,' + r.data; iput(KEY + ':' + j.fid, u); return u; } return null; }); })
+  .catch(function(){ return null; }).then(function(u){ RUN--; j.res(u); pump(); }); })(Q.shift()); } }
+var IO = ('IntersectionObserver' in window) ? new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ IO.unobserve(e.target); fill(e.target); } }); }, {rootMargin: '200px'}) : null;
+function fill(el){ var fid = el.getAttribute('data-fid'); img(fid).then(function(u){ if(u){ var i = el.querySelector('img'); if(i) i.src = u; } else { el.innerHTML = '<span class="ic" style="background:none;color:#9a9488;font-size:12px">사진 없음</span>'; } }); }
+function hydrate(root){ Array.prototype.forEach.call((root || document).querySelectorAll('[data-fid]:not([data-h])'), function(el){ el.setAttribute('data-h', '1'); if(IO) IO.observe(el); else fill(el); }); }
+function tile(fid, cap, list, i){ return '<button class="th" data-fid="' + esc(fid) + '" onclick="lbOpen(' + list + ',' + i + ')"><img alt="">' + (cap ? '<small>' + esc(cap) + '</small>' : '') + '</button>'; }
+function vtile(m){ return '<a class="th vid" href="https://drive.google.com/file/d/' + encodeURIComponent(m.fid) + '/view" target="_blank" rel="noopener"><span class="ic">▶</span><small>영상' + (m.dur ? ' ' + m.dur + '초' : '') + '</small></a>'; }
+
+// ── 크게 보기 ──
+var LBL = [], LBI = 0;
+window.__lists = [];
+function listId(arr){ window.__lists.push(arr); return window.__lists.length - 1; }
+window.lbOpen = function(li, i){ LBL = window.__lists[li] || []; LBI = i; lbShow(); $('lb').classList.add('on'); };
+window.lbClose = function(){ $('lb').classList.remove('on'); $('lbImg').src = ''; };
+window.lbGo = function(d){ if(!LBL.length) return; LBI = (LBI + d + LBL.length) % LBL.length; lbShow(); };
+function lbShow(){ var it = LBL[LBI]; if(!it) return; $('lbCap').textContent = it.cap + '  (' + (LBI + 1) + '/' + LBL.length + ')'; $('lbImg').src = ''; img(it.fid).then(function(u){ if(LBL[LBI] === it && u) $('lbImg').src = u; }); }
+(function(){ var x0 = null; var el = $('lb'); el.addEventListener('touchstart', function(e){ x0 = e.touches[0].clientX; }, {passive: true});
+  el.addEventListener('touchend', function(e){ if(x0 === null) return; var dx = e.changedTouches[0].clientX - x0; if(Math.abs(dx) > 50) lbGo(dx < 0 ? 1 : -1); x0 = null; }); })();
+
+// ── 그래프 (Chart.js — 없으면 표만) ──
+var CH = null, CHS = {};
+function chartLib(){ if(window.Chart) return Promise.resolve(true); if(CH) return CH;
+  CH = new Promise(function(res){ var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js'; s.onload = function(){ res(true); }; s.onerror = function(){ res(false); }; document.head.appendChild(s); }); return CH; }
+function drawChart(id, labels, sets, y1){ chartLib().then(function(ok){ var c = $(id); if(!ok || !c){ if(c) c.parentNode.style.display = 'none'; return; }
+  if(CHS[id]) CHS[id].destroy();
+  var opt = {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false}, plugins: {legend: {labels: {boxWidth: 10, font: {size: 11}}}}, scales: {x: {ticks: {font: {size: 10}}}, y: {ticks: {font: {size: 10}}}}};
+  if(y1) opt.scales.y1 = {position: 'right', grid: {drawOnChartArea: false}, ticks: {font: {size: 10}}};
+  CHS[id] = new Chart(c, {type: 'line', data: {labels: labels, datasets: sets.map(function(s){ return {label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.color, yAxisID: s.y || 'y', tension: .25, spanGaps: true, pointRadius: 3}; })}, options: opt}); }); }
+
+// ── 화면 ──
+// pol: 1 = 늘면 좋음(근육·1RM), -1 = 줄면 좋음(체지방), 0 = 색 없음(체중)
+function diff(a, b, unit, pol){ if(a == null || b == null) return '<span class="zero">-</span>'; var d = r1(b - a); var good = pol ? (d * pol > 0) : null; return '<span class="' + (d === 0 || good === null ? 'zero' : good ? 'dn' : 'up') + '">' + (d > 0 ? '+' : '') + d + unit + '</span>'; }
+function fatKg(r){ var f = num(r.fat); if(f != null) return f; var w = num(r.weight), p = num(r.fatPct); return (w != null && p != null) ? r1(w * p / 100) : null; }
+var ROWS = [['체중', 'kg', function(r){ return num(r.weight); }, 0], ['골격근량', 'kg', function(r){ return num(r.muscle); }, 1], ['체지방량', 'kg', fatKg, -1], ['체지방률', '%', function(r){ return num(r.fatPct); }, -1]];
+function logsDesc(){ return D.logs.slice().reverse(); }
+function vS(v){ return v > 0 ? (v >= 1000 ? r1(v / 1000) + 't' : Math.round(v) + 'kg') : ''; }
+
+function vSum(){
+  var L = D.logs, ib = D.inbody, h = '';
+  h += '<div class="card"><h2><i></i>한눈에 보기</h2><div class="chips">' +
+    '<div class="chip">수업<b>' + D.sessions + '회</b></div>' +
+    (L.length ? '<div class="chip">첫 수업<b>' + fd(L[0].date) + '</b></div><div class="chip">최근 수업<b>' + fd(L[L.length - 1].date) + '</b></div>' : '') +
+    (D.total ? '<div class="chip">등록<b>' + D.total + '회</b></div>' : '') + '</div></div>';
+  if(ib.length){ var a = ib[0], b = ib[ib.length - 1];
+    h += '<div class="card"><h2><i></i>체성분 변화</h2><table><tr><th></th><th>' + fd(a.date) + '</th><th>' + fd(b.date) + '</th><th>변화</th></tr>' +
+      ROWS.map(function(R){ var x = R[2](a), y = R[2](b); if(x == null && y == null) return ''; return '<tr><td>' + R[0] + '</td><td>' + (x == null ? '-' : x + R[1]) + '</td><td>' + (y == null ? '-' : y + R[1]) + '</td><td>' + (ib.length > 1 ? diff(x, y, R[1], R[3]) : '') + '</td></tr>'; }).join('') + '</table>' +
+      '<div class="note" style="margin-top:6px">체성분 탭에서 날짜별 기록과 그래프를 볼 수 있어요.</div></div>'; }
+  var bd = D.docs.filter(function(d){ return d.kind === 'body'; }).sort(function(x, y){ return (x.date || '').localeCompare(y.date || ''); });
+  if(bd.length >= 2){ var li = listId([{fid: bd[0].fid, cap: '눈바디 ' + fdl(bd[0].date)}, {fid: bd[bd.length - 1].fid, cap: '눈바디 ' + fdl(bd[bd.length - 1].date)}]);
+    h += '<div class="card"><h2><i></i>눈바디 처음 · 최근</h2><div class="ba"><div>' + tile(bd[0].fid, '', li, 0) + fd(bd[0].date) + '</div><div>' + tile(bd[bd.length - 1].fid, '', li, 1) + fd(bd[bd.length - 1].date) + '</div></div></div>'; }
+  if(L.length){ h += '<div class="card"><h2><i></i>최근 수업</h2>' + logsDesc().slice(0, 3).map(function(l){ return '<div class="st" style="padding:6px 0;border-bottom:1px dashed #eee9e0;cursor:pointer" onclick="goLog(' + l.sess + ')"><b style="color:#1f3a4d">' + fd(l.date) + '</b> · ' + esc(l.part || '전체') + ' · ' + esc(l.blocks.map(function(b){ return b.name || b.names.join(' & '); }).join(', ') || (l.hand ? '수기 기록' : '')) + '</div>'; }).join('') + '</div>'; }
+  return h;
+}
+function vIb(){
+  var ib = D.inbody; if(!ib.length) return '<div class="card"><div class="empty">아직 체성분 기록이 없어요.</div></div>';
+  var h = '<div class="card"><h2><i></i>체성분 그래프</h2><div class="chartbox"><canvas id="ibChart"></canvas></div><div class="note">체중·골격근량(kg, 왼쪽) · 체지방률(%, 오른쪽)</div></div>';
+  h += '<div class="card"><h2><i></i>날짜별 기록</h2><table><tr><th>날짜</th><th>체중</th><th>골격근</th><th>체지방률</th></tr>' +
+    ib.slice().reverse().map(function(r, i, arr){ var p = arr[i + 1];
+      return '<tr><td>' + fd(r.date) + '</td><td>' + (num(r.weight) == null ? '-' : num(r.weight)) + (p ? '<br>' + diff(num(p.weight), num(r.weight), '', 0) : '') + '</td><td>' + (num(r.muscle) == null ? '-' : num(r.muscle)) + (p ? '<br>' + diff(num(p.muscle), num(r.muscle), '', 1) : '') + '</td><td>' + (num(r.fatPct) == null ? '-' : num(r.fatPct)) + (p ? '<br>' + diff(num(p.fatPct), num(r.fatPct), '', -1) : '') + '</td></tr>'; }).join('') + '</table></div>';
+  setTimeout(function(){ drawChart('ibChart', ib.map(function(r){ return fd(r.date); }), [{label: '체중', data: ib.map(function(r){ return num(r.weight); }), color: '#1f3a4d'}, {label: '골격근량', data: ib.map(function(r){ return num(r.muscle); }), color: '#2f7d55'}, {label: '체지방률', data: ib.map(function(r){ return num(r.fatPct); }), color: '#c2693a', y: 'y1'}], true); }, 0);
+  return h;
+}
+function exMedia(l, names){ var ims = [], vs = []; D.media.forEach(function(m){ if(m.sess === l.sess && names.indexOf(m.ex) >= 0){ if(m.t === 'vid') vs.push(m); else ims.push(m); } });
+  if(!ims.length && !vs.length) return ''; var li = listId(ims.map(function(m){ return {fid: m.fid, cap: m.ex + ' · ' + fdl(l.date)}; }));
+  return '<div class="thumbs">' + ims.map(function(m, i){ return tile(m.fid, '', li, i); }).join('') + vs.map(vtile).join('') + '</div>'; }
+function blockHtml(l, b){
+  if(b.name) return '<div class="ex"><div class="ex-n">' + esc(b.name) + (b.tool ? '<span class="tool">' + esc(b.tool) + '</span>' : '') + '</div><div class="sets">' + esc(setsText(b.sets)) + '</div>' +
+    st([b.vol > 0 ? '볼륨 ' + Math.round(b.vol).toLocaleString() + 'kg' : '', b.rm1 > 0 ? '추정 1RM ' + b.rm1 + 'kg' : '', b.rest]) + (b.desc ? '<div class="desc">📝 ' + esc(b.desc) + '</div>' : '') + exMedia(l, [b.name]) + '</div>';
+  return '<div class="ex"><div class="ex-n">' + b.names.map(esc).join(' <span class="amp">&amp;</span> ') + '<span class="badge">' + esc(b.type) + '</span></div><div class="sets">' + esc(b.rounds.map(function(r, i){ return (i + 1) + '세트  ' + r; }).join('\n')) + '</div>' +
+    st([b.vol > 0 ? '볼륨 ' + Math.round(b.vol).toLocaleString() + 'kg' : '']) + (b.desc ? '<div class="desc">📝 ' + esc(b.desc) + '</div>' : '') + exMedia(l, b.names) + '</div>';
+}
+function setsText(a){ if(!a || !a.length) return ''; if(a.every(function(x){ return x === a[0]; })) return a[0] + '  ×  ' + a.length + '세트'; return a.map(function(x, i){ return (i + 1) + '세트  ' + x; }).join('\n'); }
+function st(a){ a = a.filter(Boolean); return a.length ? '<div class="st">' + esc(a.join(' · ')) + '</div>' : ''; }
+var INT = ['', '가볍게', '쉬움', '보통', '강하게', '최고강도'];
+function vLog(){
+  if(!D.logs.length) return '<div class="card"><div class="empty">아직 수업 기록이 없어요.</div></div>';
+  return '<div class="note" style="margin:0 2px 8px">수업을 누르면 자세히 볼 수 있어요.</div>' + logsDesc().map(function(l){
+    var sd = D.docs.filter(function(d){ return d.sess === l.sess; }), li = listId(sd.map(function(d){ return {fid: d.fid, cap: KIND[d.kind] + ' · ' + fdl(d.date)}; }));
+    return '<div class="log' + (OPEN[l.sess] ? ' open' : '') + '" id="lg' + l.sess + '"><div class="log-h" onclick="tgl(' + l.sess + ')"><span class="d">' + fd(l.date) + '</span><span class="p">#' + l.sess + ' · ' + esc(l.part || '전체') + (l.intensity ? ' · ' + INT[l.intensity] : '') + '</span><span class="v">' + vS(l.vol) + '</span><span class="ar">›</span></div><div class="log-b">' +
+      (l.hand ? '<div class="flow">✍️ 노트에 적은 수기 기록이에요.</div>' : '') +
+      (l.warm.length ? '<div class="flow"><b>준비운동</b> ' + esc(l.warm.join(', ')) + '</div>' : '') +
+      l.blocks.map(function(b){ return blockHtml(l, b); }).join('') +
+      (l.cardio.length ? '<div class="flow"><b>유산소</b> ' + esc(l.cardio.join(' / ')) + '</div>' : '') +
+      (l.cool.length ? '<div class="flow"><b>마무리</b> ' + esc(l.cool.join(', ')) + '</div>' : '') +
+      (sd.length ? '<div class="flow"><b>이날 보낸 사진</b></div><div class="thumbs">' + sd.map(function(d, i){ return tile(d.fid, KIND[d.kind], li, i); }).join('') + '</div>' : '') +
+      '</div></div>'; }).join('');
+}
+window.tgl = function(s){ OPEN[s] = !OPEN[s]; var el = $('lg' + s); if(el){ el.classList.toggle('open', !!OPEN[s]); hydrate(el); } };
+window.goLog = function(s){ OPEN[s] = true; setTab('log'); setTimeout(function(){ var el = $('lg' + s); if(el && el.scrollIntoView) el.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 50); };
+function vEx(){
+  var names = Object.keys(D.exStats).sort(function(a, b){ return D.exStats[b].length - D.exStats[a].length || a.localeCompare(b); });
+  if(!names.length) return '<div class="card"><div class="empty">아직 운동 기록이 없어요.</div></div>';
+  if(!EXSEL || !D.exStats[EXSEL]) EXSEL = names[0];
+  var L = D.exStats[EXSEL], hasRm = L.some(function(x){ return x.rm1 > 0; });
+  var h = '<div class="card"><h2><i></i>운동별 기록</h2><select onchange="exSel(this.value)">' + names.map(function(n){ return '<option value="' + esc(n) + '"' + (n === EXSEL ? ' selected' : '') + '>' + esc(n) + ' (' + D.exStats[n].length + '회)</option>'; }).join('') + '</select>';
+  if(L.length >= 2 && hasRm){ var a = L.filter(function(x){ return x.rm1 > 0; }), f = a[0], z = a[a.length - 1];
+    h += '<div class="chips" style="margin-bottom:10px"><div class="chip">처음 추정 1RM<b>' + f.rm1 + 'kg</b></div><div class="chip">최근 추정 1RM<b>' + z.rm1 + 'kg</b></div><div class="chip">변화<b>' + diff(f.rm1, z.rm1, 'kg', 1) + '</b></div></div><div class="chartbox"><canvas id="exChart"></canvas></div>'; }
+  h += '<table><tr><th>날짜</th><th style="text-align:left">세트</th><th>1RM</th></tr>' + L.slice().reverse().map(function(x){ return '<tr><td>' + fd(x.date) + '</td><td style="text-align:left;font-size:12px">' + esc(setsText(x.sets)).replace(/\n/g, '<br>') + '</td><td>' + (x.rm1 > 0 ? x.rm1 : '-') + '</td></tr>'; }).join('') + '</table>';
+  h += '<div class="note" style="margin-top:8px">추정 1RM: 들어 올린 무게와 횟수로 계산한 "한 번에 들 수 있는 최대 무게" 추정치예요. 보조 받은 횟수는 빼고 계산해요.</div></div>';
+  if(L.length >= 2 && hasRm) setTimeout(function(){ drawChart('exChart', L.map(function(x){ return fd(x.date); }), [{label: '추정 1RM (kg)', data: L.map(function(x){ return x.rm1 > 0 ? x.rm1 : null; }), color: '#c2693a'}]); }, 0);
+  return h;
+}
+window.exSel = function(v){ EXSEL = v; render(); };
+function vPh(){
+  var docs = D.docs.slice().sort(function(a, b){ return (b.date || '').localeCompare(a.date || ''); });
+  var exi = D.media.filter(function(m){ return m.t !== 'vid'; }).slice().sort(function(a, b){ return (b.date || '').localeCompare(a.date || ''); });
+  var cnt = {all: docs.length, body: 0, weight: 0, meal: 0, ex: exi.length}; docs.forEach(function(d){ cnt[d.kind]++; }); cnt.all += exi.length;
+  if(!cnt.all) return '<div class="card"><div class="empty">아직 사진이 없어요.</div></div>';
+  var h = '<div class="filt">' + [['all', '전체'], ['body', '눈바디'], ['weight', '체중'], ['meal', '식단'], ['ex', '운동']].filter(function(k){ return k[0] === 'all' || cnt[k[0]]; }).map(function(k){ return '<button class="' + (PHK === k[0] ? 'on' : '') + '" onclick="phK(\'' + k[0] + '\')">' + k[1] + ' ' + cnt[k[0]] + '</button>'; }).join('') + '</div>';
+  var bd = docs.filter(function(d){ return d.kind === 'body'; }).reverse();
+  if((PHK === 'all' || PHK === 'body') && bd.length >= 2){
+    if(!BA || !bd[BA[0]] || !bd[BA[1]]) BA = [0, bd.length - 1];
+    var li = listId([{fid: bd[BA[0]].fid, cap: 'Before · ' + fdl(bd[BA[0]].date)}, {fid: bd[BA[1]].fid, cap: 'After · ' + fdl(bd[BA[1]].date)}]);
+    var opt = function(sel, w){ return '<select onchange="baSel(' + w + ',this.value)">' + bd.map(function(d, i){ return '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + fd(d.date) + '</option>'; }).join('') + '</select>'; };
+    h += '<div class="card"><h2><i></i>눈바디 Before / After</h2><div class="ba"><div>' + tile(bd[BA[0]].fid, 'Before', li, 0) + opt(BA[0], 0) + '</div><div>' + tile(bd[BA[1]].fid, 'After', li, 1) + opt(BA[1], 1) + '</div></div></div>'; }
+  var list = [];
+  if(PHK !== 'ex') docs.forEach(function(d){ if(PHK === 'all' || PHK === d.kind) list.push({fid: d.fid, cap: KIND[d.kind] + ' · ' + fdl(d.date), s: fd(d.date) + ' ' + KIND[d.kind]}); });
+  if(PHK === 'all' || PHK === 'ex') exi.forEach(function(m){ list.push({fid: m.fid, cap: m.ex + ' · ' + fdl(m.date), s: m.ex}); });
+  var li2 = listId(list);
+  h += '<div class="card"><div class="grid">' + list.map(function(x, i){ return tile(x.fid, x.s, li2, i); }).join('') + '</div></div>';
+  return h;
+}
+window.phK = function(k){ PHK = k; render(); };
+window.baSel = function(w, v){ BA[w] = Number(v); render(); };
+function setTab(t){ TAB = t; Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ b.classList.toggle('on', b.getAttribute('data-t') === t); }); render(); window.scrollTo(0, 0); }
+function render(){
+  window.__lists = [];
+  var h = TAB === 'ib' ? vIb() : TAB === 'log' ? vLog() : TAB === 'ex' ? vEx() : TAB === 'ph' ? vPh() : vSum();
+  $('main').innerHTML = h + '<div class="foot">트레이너가 공유한 기록이에요 · 읽기 전용</div>';
+  hydrate($('main'));
+}
+Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ b.onclick = function(){ setTab(b.getAttribute('data-t')); }; });
+function show(d){ D = d; D.logs = D.logs || []; D.inbody = D.inbody || []; D.media = D.media || []; D.docs = D.docs || []; D.exStats = D.exStats || {};
+  document.title = D.name + ' 님 운동 기록'; $('ttl').innerHTML = esc(D.name) + ' 님의 운동 기록<span class="ro">읽기 전용</span>';
+  var at = D.at ? new Date(D.at) : null; $('sub').textContent = at ? '트레이너 업데이트 ' + (at.getMonth() + 1) + '월 ' + at.getDate() + '일 ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
+  $('tabs').style.display = ''; render(); }
+function fail(t, m, retry){ $('sub').textContent = ''; $('main').innerHTML = '<div class="err"><b>' + esc(t) + '</b>' + esc(m) + (retry ? '<br><button onclick="location.reload()">다시 시도</button>' : '') + '</div>'; }
+if(!/^[A-Za-z0-9_-]{10,}$/.test(DF || ID) || !/^[A-Za-z0-9]{24,64}$/.test(KEY)){ fail('링크가 올바르지 않아요', '트레이너에게 받은 링크 전체를 그대로 열어 주세요.'); return; }
+var cached = null; try { cached = JSON.parse(localStorage.getItem('ptmv_' + KEY) || 'null'); } catch(e){}
+if(cached) show(cached);
+call({action: 'shareGet'}).then(function(r){
+  if(r && r.ok && r.data){ try { localStorage.setItem('ptmv_' + KEY, JSON.stringify(r.data)); } catch(e){} if(!cached || cached.at !== r.data.at) show(r.data); return; }
+  try { localStorage.removeItem('ptmv_' + KEY); } catch(e){}
+  fail('볼 수 없는 링크예요', (r && r.message) || '공유가 끝났거나 없는 링크예요. 트레이너에게 새 링크를 받아 주세요.');
+}).catch(function(){ if(!cached) fail('불러오지 못했어요', '인터넷 연결을 확인한 뒤 다시 시도해 주세요.', true); });
+})();
+</script>
+</body>
+</html>
